@@ -61,7 +61,7 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
             <span>Prototype Benchmark Note</span>
           </div>
           <p className="mt-0.5 text-[11px] text-amber-800/90 leading-normal">
-            Evaluation metrics below reflect standardized validation holdout runs for prototype demonstration.
+            Only metrics backed by saved evaluation artifacts are shown. Missing metrics appear as N/A; bundled demo forecasts are illustrative.
           </p>
         </div>
       </div>
@@ -71,7 +71,7 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
         {/* Model 1: LSTM */}
         <div className="relative rounded-xl border-2 border-blue-600 bg-gradient-to-b from-blue-50/40 via-white to-white p-5 shadow-sm shadow-blue-500/5">
           <div className="absolute top-4 right-4 rounded bg-blue-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-            Top Performer
+            Architecture
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -91,11 +91,11 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
           <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500">Latency:</span>
-              <span className="font-mono font-semibold text-slate-800">18.4 ms</span>
+              <span className="font-mono font-semibold text-slate-800">N/A (not measured)</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Parameters:</span>
-              <span className="font-mono text-slate-700">194,560</span>
+              <span className="font-mono text-slate-700">See loaded model</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Lookback Window:</span>
@@ -123,11 +123,11 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
           <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500">Latency:</span>
-              <span className="font-mono font-semibold text-slate-800">4.2 ms (Fastest DL)</span>
+              <span className="font-mono font-semibold text-slate-800">N/A (not measured)</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Parameters:</span>
-              <span className="font-mono text-slate-700">48,192</span>
+              <span className="font-mono text-slate-700">See loaded model</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Feature Inputs:</span>
@@ -155,7 +155,7 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
           <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500">Latency:</span>
-              <span className="font-mono font-semibold text-slate-800">0.1 ms</span>
+              <span className="font-mono font-semibold text-slate-800">Not benchmarked</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Parameters:</span>
@@ -182,7 +182,7 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
               </span>
             </div>
             <p className="text-xs text-slate-500">
-              Evaluated on 30-day continuous test split (lower error values indicate superior forecasting accuracy).
+              Metrics are computed from saved notebook evaluation artifacts when available; missing values are not fabricated.
             </p>
           </div>
         </div>
@@ -204,9 +204,12 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
               {metrics.map((m) => {
                 const isLstm = m.modelId === 'lstm';
                 const isMlp = m.modelId === 'mlp';
-                const baselineMae = 32.10;
+                const baselineMae = metrics.find((item) => item.modelId === 'baseline')?.mae;
                 const reduction =
-                  m.modelId !== 'baseline'
+                  m.modelId !== 'baseline' &&
+                  !m.isDemoData &&
+                  baselineMae != null && baselineMae > 0 &&
+                  m.mae != null
                     ? (((baselineMae - m.mae) / baselineMae) * 100).toFixed(1)
                     : null;
 
@@ -234,30 +237,30 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
 
                     <td className="py-3.5 px-4 text-right tabular-nums">
                       <span className={isLstm ? 'text-blue-700 font-bold' : ''}>
-                        {m.mae.toFixed(2)} kW
+                        {m.mae == null ? 'N/A' : `${m.mae.toFixed(2)} kW`}
                       </span>
                     </td>
 
                     <td className="py-3.5 px-4 text-right tabular-nums">
                       <span className={isLstm ? 'text-blue-700 font-bold' : ''}>
-                        {m.rmse.toFixed(2)} kW
+                        {m.rmse == null ? 'N/A' : `${m.rmse.toFixed(2)} kW`}
                       </span>
                     </td>
 
                     <td className="py-3.5 px-4 text-right tabular-nums">
                       <span className={isLstm ? 'text-blue-700 font-bold' : ''}>
-                        {m.smape.toFixed(2)}%
+                        {m.smape == null ? 'N/A' : `${m.smape.toFixed(2)}%`}
                       </span>
                     </td>
 
                     <td className="py-3.5 px-4 text-right tabular-nums">
                       <span className={isLstm ? 'text-blue-700 font-bold' : ''}>
-                        {m.r2Score.toFixed(3)}
+                        {m.r2Score == null ? 'N/A' : m.r2Score.toFixed(3)}
                       </span>
                     </td>
 
                     <td className="py-3.5 px-4 text-right tabular-nums text-slate-500">
-                      {m.inferenceLatencyMs} ms
+                      {m.inferenceLatencyMs == null ? 'N/A' : `${m.inferenceLatencyMs} ms`}
                     </td>
 
                     <td className="py-3.5 px-4 font-sans">
@@ -318,14 +321,14 @@ export const ModelComparisonPage: React.FC<ModelComparisonPageProps> = ({
           {activeTab === 'actual_vs_pred' ? (
             <div>
               <div className="mb-2 text-xs text-slate-500">
-                Evaluation Window: 24-hour continuous holdout sample. Note how LSTM accurately tracks steep ramps at 08:00 and captures the 14:00 peak without lagging.
+                Holdout comparison is shown only when actual evaluation artifacts are available. The bundled demo does not contain verified holdout predictions.
               </div>
               <ActualVsPredictedChart data={actualVsPredicted} />
             </div>
           ) : (
             <div>
               <div className="mb-2 text-xs text-slate-500">
-                Normalized Mean Squared Error (MSE) progression over 50 epochs. LSTM demonstrates stable convergence with early stopping prevention at epoch 42.
+                Training-loss curves are shown only when training-history artifacts are available.
               </div>
               <LossCurvesChart data={lossCurves} />
             </div>

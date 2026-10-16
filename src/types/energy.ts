@@ -24,6 +24,8 @@ export interface KpiOverview {
   peakRiskPeriodsCount: number;
   thresholdKw: number;
   lastUpdated: string;
+  demoMode?: boolean;
+  dataSource?: string;
 }
 
 export interface PeakAlertItem {
@@ -43,14 +45,17 @@ export interface ModelMetrics {
   modelId: 'lstm' | 'mlp' | 'baseline';
   name: string;
   architectureDescription: string;
-  mae: number;
-  rmse: number;
-  smape: number;
-  r2Score: number;
-  inferenceLatencyMs: number;
+  mae: number | null;
+  rmse: number | null;
+  smape: number | null;
+  r2Score: number | null;
+  inferenceLatencyMs: number | null;
   parameterCount: string;
   bestFor: string;
   isDemoData: boolean;
+  status?: string;
+  metricsAvailable?: boolean;
+  metricNote?: string;
 }
 
 export interface TrainingLossPoint {
@@ -84,4 +89,6 @@ export interface SystemStatusData {
   sensorUptimePct: number;
   samplingInterval: string;
   featureCount: number;
+  demoMode?: boolean;
+  note?: string;
 }

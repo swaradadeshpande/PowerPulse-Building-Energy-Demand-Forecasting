@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Sidebar, NavTab } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { OverviewPage } from './pages/OverviewPage';
@@ -33,58 +34,139 @@ export default function App() {
 
   // Core state
   const [thresholdKw, setThresholdKw] = useState<number>(550);
-  const [timeSeriesData, setTimeSeriesData] = useState<DataPoint[]>(mockTimeSeriesData);
-  const [modelMetrics, setModelMetrics] = useState<ModelMetrics[]>(mockModelMetrics);
-  const [trainingLoss, setTrainingLoss] = useState<TrainingLossPoint[]>(mockTrainingLoss);
-  const [actualVsPred, setActualVsPred] = useState<ActualVsPredictedPoint[]>(mockActualVsPredicted);
-  const [systemStatus, setSystemStatus] = useState<SystemStatusData>(mockSystemStatus);
+  const [timeSeriesData, setTimeSeriesData] =
+    useState<DataPoint[]>(mockTimeSeriesData);
+  const [modelMetrics, setModelMetrics] =
+    useState<ModelMetrics[]>(mockModelMetrics);
+  const [trainingLoss, setTrainingLoss] =
+    useState<TrainingLossPoint[]>(mockTrainingLoss);
+  const [actualVsPred, setActualVsPred] =
+    useState<ActualVsPredictedPoint[]>(mockActualVsPredicted);
+  const [systemStatus, setSystemStatus] =
+    useState<SystemStatusData>(mockSystemStatus);
+  const [overviewKpis, setOverviewKpis] =
+    useState<KpiOverview>(initialKpis);
+  const [activeAlerts, setActiveAlerts] =
+    useState<PeakAlertItem[]>(computeAlertsForThreshold(550));
 
-  // Dynamically computed alerts based on user-controlled threshold
-  const activeAlerts = useMemo(() => {
-    return computeAlertsForThreshold(thresholdKw);
+  // Load dashboard data from the API.
+  const loadDashboardData = useCallback(async () => {
+    const [history, forecast, models, comparison, status] =
+      await Promise.all([
+        energyApi.getHistory(),
+        energyApi.getForecast({
+          model: 'both',
+          horizon: 24,
+          thresholdKw,
+        }),
+        energyApi.getModels(),
+        energyApi.getModelComparison(),
+        energyApi.getSystemStatus(),
+      ]);
+
+    setTimeSeriesData([
+      ...history.slice(-24),
+      ...forecast.filter((point) => point.isForecast),
+    ]);
+    setModelMetrics(models);
+    setTrainingLoss(comparison.lossCurves);
+    setActualVsPred(comparison.actualVsPredicted);
+    setSystemStatus(status);
   }, [thresholdKw]);
 
-  // Dynamically computed KPIs reflecting the current threshold
-  const kpis: KpiOverview = useMemo(() => {
-    return {
-      ...initialKpis,
+  // Load the dashboard when it mounts and when the threshold changes.
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        await loadDashboardData();
+      } catch (err) {
+        if (!cancelled) {
+          console.error(
+            'PowerPulse API load failed; retaining existing dashboard values:',
+            err,
+          );
+        }
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadDashboardData]);
+
+  // Refresh overview KPIs and alerts when the threshold changes.
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadOverviewAndAlerts = async () => {
+      try {
+        const [overview, alerts] = await Promise.all([
+          energyApi.getOverview(thresholdKw),
+          energyApi.getAlerts(thresholdKw),
+        ]);
+
+        if (cancelled) return;
+
+        setOverviewKpis(overview);
+        setActiveAlerts(alerts);
+      } catch (err) {
+        if (!cancelled) {
+          console.error('PowerPulse KPI/alert refresh failed:', err);
+        }
+      }
+    };
+
+    void loadOverviewAndAlerts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [thresholdKw]);
+
+  // KPIs reflect the selected threshold and current alerts.
+  const kpis: KpiOverview = useMemo(
+    () => ({
+      ...overviewKpis,
       thresholdKw,
       peakRiskPeriodsCount: activeAlerts.length,
-    };
-  }, [thresholdKw, activeAlerts.length]);
+    }),
+    [overviewKpis, thresholdKw, activeAlerts.length],
+  );
 
-  // Top/most critical alert for the hero banner on Overview
-  const topAlert = useMemo(() => {
-    return activeAlerts.length > 0 ? activeAlerts[0] : null;
-  }, [activeAlerts]);
+  // Most critical alert for the overview banner.
+  const topAlert = useMemo(
+    () => (activeAlerts.length > 0 ? activeAlerts[0] : null),
+    [activeAlerts],
+  );
 
-  // Simulate refresh telemetry action
+  // Refresh using actual API data instead of simulated forecast jitter.
   const handleRefresh = async () => {
     setIsRefreshing(true);
+
     try {
       await energyApi.getHealth();
-      // Slight simulated jitter to make live telemetry feel responsive
-      setTimeSeriesData((prev) =>
-        prev.map((pt) => {
-          if (!pt.isForecast) return pt;
-          const jitter = (Math.random() - 0.5) * 4;
-          return {
-            ...pt,
-            lstmDemand: pt.lstmDemand ? Math.round(pt.lstmDemand + jitter) : pt.lstmDemand,
-            mlpDemand: pt.mlpDemand ? Math.round(pt.mlpDemand + jitter) : pt.mlpDemand,
-          };
-        })
-      );
+      await loadDashboardData();
+
+      const [overview, alerts] = await Promise.all([
+        energyApi.getOverview(thresholdKw),
+        energyApi.getAlerts(thresholdKw),
+      ]);
+
+      setOverviewKpis(overview);
+      setActiveAlerts(alerts);
     } catch (err) {
-      console.error('Refresh error:', err);
+      console.error('PowerPulse refresh failed:', err);
     } finally {
-      setTimeout(() => setIsRefreshing(false), 400);
+      setIsRefreshing(false);
     }
   };
 
   return (
     <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
-      {/* Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab)}
@@ -93,9 +175,7 @@ export default function App() {
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
 
-      {/* Main Content Area */}
-      <div className="flex flex-1 flex-col overflow-x-hidden min-w-0">
-        {/* Top Header */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
         <TopHeader
           activeTab={activeTab}
           onOpenMobileSidebar={() => setIsMobileSidebarOpen(true)}
@@ -105,8 +185,7 @@ export default function App() {
           onNavigateToAlerts={() => setActiveTab('alerts')}
         />
 
-        {/* Dynamic Viewport Frame */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
           {activeTab === 'overview' && (
             <OverviewPage
               kpis={kpis}
@@ -138,7 +217,7 @@ export default function App() {
             <AlertsPage
               alerts={activeAlerts}
               thresholdKw={thresholdKw}
-              onThresholdChange={(val) => setThresholdKw(val)}
+              onThresholdChange={setThresholdKw}
             />
           )}
 
@@ -151,15 +230,14 @@ export default function App() {
           )}
         </main>
 
-        {/* Clean, quiet footer */}
-        <footer className="border-t border-slate-200/80 bg-white/70 py-4 px-6 text-xs text-slate-500">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+        <footer className="border-t border-slate-200/80 bg-white/70 px-6 py-4 text-xs text-slate-500">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 sm:flex-row">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-slate-800">PowerPulse</span>
               <span aria-hidden="true" className="text-slate-300">·</span>
               <span>Building Energy Demand Intelligence</span>
               <span aria-hidden="true" className="text-slate-300">·</span>
-              <span>LSTM & MLP Architecture</span>
+              <span>LSTM &amp; MLP Architecture</span>
             </div>
 
             <div className="flex items-center gap-4 text-slate-400">

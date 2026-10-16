@@ -6,3 +6,13 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Python backend
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.env
+# Trained artifacts/data may be large or licensed; manage intentionally
+backend/artifacts/*.keras
+backend/artifacts/*.joblib
+backend/data/processed/
